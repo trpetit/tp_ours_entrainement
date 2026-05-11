@@ -1,0 +1,203 @@
+@startuml
+' Diagramme de classes - sellbearskin (sans API externe, sans Main)
+skinparam classAttributeIconSize 0
+skinparam packageStyle rectangle
+
+' ── Behaviors ─────────────────────────────────────────────────────────────────
+package "com.jad.bearhunter.behavior" {
+
+    interface BorrowBehavior {
+        + borrow(hunter: HunterTest): void
+    }
+
+    interface EquipBehavior {
+        + equip(hunter: HunterTest): void
+    }
+
+    interface HuntBehavior {
+        + hunt(hunter: HunterTest): Optional<DeadBear>
+    }
+
+    interface SellBehavior {
+        + sell(hunter: HunterTest, skin: BearSkin): void
+    }
+
+    interface RepayBehavior {
+        + repay(hunter: HunterTest): void
+    }
+
+    class ClassicBorrowBehavior implements BorrowBehavior {
+        + borrow(hunter: HunterTest): void
+    }
+
+    class BuyEquipBehavior implements EquipBehavior {
+        + equip(hunter: HunterTest): void
+    }
+
+    class ForestHuntBehavior implements HuntBehavior {
+        + hunt(hunter: HunterTest): Optional<DeadBear>
+    }
+
+    class QueueSellBehavior implements SellBehavior {
+        + sell(hunter: HunterTest, skin: BearSkin): void
+    }
+
+    class FakeQualitySellBehavior implements SellBehavior {
+        - wrapped: SellBehavior
+        + FakeQualitySellBehavior(wrapped: SellBehavior)
+        + sell(hunter: HunterTest, skin: BearSkin): void
+    }
+
+    class StandardRepayBehavior implements RepayBehavior {
+        + repay(hunter: HunterTest): void
+    }
+}
+
+' ── Core ──────────────────────────────────────────────────────────────────────
+package "com.jad.bearhunter" {
+
+    interface EquipmentObserver {
+        + onEquipmentAvailable(): void
+    }
+
+    interface EquipmentSubject {
+        + subscribe(observer: EquipmentObserver): void
+        + unsubscribe(observer: EquipmentObserver): void
+        + notifySubscribers(): void
+    }
+
+    interface HunterStrategy {
+        + execute(hunter: HunterTest): void
+        + onBanned(hunter: HunterTest): void
+    }
+
+    class HunterTest {
+        - hunterId: HunterId
+        - dogs: List<Dog>
+        - brouzoufs: List<Brouzouf>
+        - gun: Gun
+        - strategy: HunterStrategy
+        - borrowBehavior: BorrowBehavior
+        - equipBehavior: EquipBehavior
+        - huntBehavior: HuntBehavior
+        - sellBehavior: SellBehavior
+        - repayBehavior: RepayBehavior
+        + hunterId(): HunterId
+        + getGun(): Optional<Gun>
+        + getDogs(): List<Dog>
+        + getBrouzoufs(): List<Brouzouf>
+        + setGun(gun: Gun): void
+        + addDog(dog: Dog): void
+        + clearDogs(): void
+        + getStrategy(): HunterStrategy
+        + setStrategy(s: HunterStrategy): void
+        + borrow(): void
+        + equip(): void
+        + hunt(): Optional<DeadBear>
+        + sell(skin: BearSkin): void
+        + repay(): void
+        + run(): void
+    }
+
+    class ClassicHunterStrategy implements HunterStrategy, EquipmentObserver {
+        - equipmentAlertReceived: boolean
+        - currentRentalContract: RentalContract
+        + onEquipmentAvailable(): void
+        + onBanned(hunter: HunterTest): void
+        + execute(hunter: HunterTest): void
+    }
+
+    class LenderStrategy extends ClassicHunterStrategy {
+        - debtFree: boolean
+        + execute(hunter: HunterTest): void
+    }
+
+    class CityTraderStrategy implements HunterStrategy {
+        + {static} NUMBER_OF_CITY_TRADERS: int
+        - {static} skinBox: LinkedBlockingQueue<Sale>
+        + {static} addBearSkin(hunter: HunterTest, skin: BearSkin): void
+        + execute(trader: HunterTest): void
+    }
+
+    class "CityTraderStrategy::Sale" as Sale <<record>> {
+        - hunter: HunterTest
+        - bearSkin: BearSkin
+    }
+
+    class FakeHighBearSkinQuality {
+        - wrapped: BearSkin
+        + FakeHighBearSkinQuality(wrapped: BearSkin)
+        + getQuality(): SkinQuality
+    }
+
+    class RentalDesk implements EquipmentSubject {
+        - {static} INSTANCE: RentalDesk
+        - subscribers: List<EquipmentObserver>
+        - currentContract: RentalContract
+        - RentalDesk()
+        + {static} getInstance(): RentalDesk
+        + subscribe(observer: EquipmentObserver): void
+        + unsubscribe(observer: EquipmentObserver): void
+        + notifySubscribers(): void
+        + depositEquipment(owner: HunterTest): void
+        + rentEquipment(renter: HunterTest): RentalContract
+        + returnEquipment(contract: RentalContract): void
+    }
+
+    class RentalContract {
+        - gun: Gun
+        - dog: Dog
+        - owner: HunterTest
+        - huntsRemaining: int
+        + decrementHunts(): void
+        + isExpired(): boolean
+        + getGun(): Gun
+        + getDog(): Dog
+        + getOwner(): HunterTest
+    }
+}
+
+' ── Relations ─────────────────────────────────────────────────────────────────
+
+' Pattern Strategy (global)
+HunterTest o--> "1" HunterStrategy : strategy
+
+' Pattern Strategy (behaviors)
+HunterTest o--> "1" BorrowBehavior : borrowBehavior
+HunterTest o--> "1" EquipBehavior  : equipBehavior
+HunterTest o--> "1" HuntBehavior   : huntBehavior
+HunterTest o--> "1" SellBehavior   : sellBehavior
+HunterTest o--> "1" RepayBehavior  : repayBehavior
+
+' Pattern Observer
+EquipmentSubject --> EquipmentObserver
+RentalDesk "1" o--> "*" EquipmentObserver : subscribers
+
+' RentalDesk (Singleton)
+RentalDesk "1" o--> "0..1" RentalContract : currentContract
+
+' ClassicHunterStrategy
+ClassicHunterStrategy o--> "0..1" RentalContract : currentRentalContract
+ClassicHunterStrategy ..> RentalDesk : <<uses>>
+
+' LenderStrategy
+LenderStrategy ..> RentalDesk : <<uses>>
+
+' RentalContract
+RentalContract --> HunterTest : owner
+
+' CityTraderStrategy inner record
+CityTraderStrategy +-- Sale
+CityTraderStrategy ..> Sale : skinBox
+
+' QueueSellBehavior feeds CityTraderStrategy
+QueueSellBehavior ..> CityTraderStrategy : <<uses>>
+
+' Pattern Decorator (SellBehavior)
+FakeQualitySellBehavior o--> "1" SellBehavior : wrapped
+FakeQualitySellBehavior ..> FakeHighBearSkinQuality : <<creates>>
+
+' Pattern Decorator (BearSkin)
+FakeHighBearSkinQuality ..> BearSkin : <<wraps>>
+
+@enduml
